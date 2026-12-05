@@ -70,6 +70,30 @@ final class ToolkitModel: ObservableObject {
         update(&profiles[index])
     }
 
+    func updateProfile(_ profile: ClientProfile) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        profiles[index] = profile
+        if selectedProfileID == profile.id {
+            UserDefaults.standard.set(profile.id.uuidString, forKey: "BedrockToolkit.selectedProfile")
+        }
+    }
+
+    func duplicateProfile(_ profile: ClientProfile) {
+        var copy = profile
+        copy.id = UUID()
+        copy.name = "\(profile.name) Copy"
+        profiles.append(copy)
+        selectedProfileID = copy.id
+    }
+
+    func deleteProfile(_ profile: ClientProfile) {
+        guard profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        profiles.remove(at: index)
+        if selectedProfileID == profile.id {
+            selectedProfileID = profiles[min(index, profiles.count - 1)].id
+        }
+    }
+
     func refreshPacks() {
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         packFiles = urls.filter { ["mcpack", "mcaddon", "zip"].contains($0.pathExtension.lowercased()) }
@@ -128,6 +152,53 @@ struct PackDocument: FileDocument {
     }
 }
 
+
+struct ProfileEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var profile: ClientProfile
+    var onSave: (ClientProfile) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Profile") {
+                    TextField("Name", text: $profile.name)
+                }
+                Section("Performance preferences") {
+                    Picker("Target FPS", selection: $profile.targetFPS) {
+                        Text("Unlimited").tag(0)
+                        Text("30 FPS").tag(30)
+                        Text("60 FPS").tag(60)
+                        Text("90 FPS").tag(90)
+                        Text("120 FPS").tag(120)
+                    }
+                    Stepper("Render distance: \(profile.renderDistance)", value: $profile.renderDistance, in: 4...32)
+                }
+                Section("HUD preferences") {
+                    Toggle("Show FPS", isOn: $profile.showFPS)
+                    Toggle("Show coordinates", isOn: $profile.showCoordinates)
+                }
+            }
+            .navigationTitle("Edit Profile")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let clean = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !clean.isEmpty else { return }
+                        profile.name = clean
+                        onSave(profile)
+                        dismiss()
+                    }
+                    .disabled(profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}
+
 struct ContentView: View {
     @StateObject private var model = ToolkitModel()
     @AppStorage("BedrockToolkit.targetFPS") private var targetFPS = 60
@@ -139,6 +210,7 @@ struct ContentView: View {
     @State private var showPackExporter = false
     @State private var showNewProfile = false
     @State private var profileName = ""
+    @State private var profileBeingEdited: ClientProfile?
     @State private var exportDocument = PackDocument(data: Data())
     @State private var exportName = "ResourcePack.mcpack"
     @State private var alertMessage = ""
@@ -193,6 +265,17 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(alertMessage)
+        }
+        .sheet(item: $profileBeingEdited) { profile in
+            ProfileEditor(profile: profile) { updated in
+                model.updateProfile(updated)
+                if updated.id == model.selectedProfileID {
+                    targetFPS = updated.targetFPS
+                    renderDistance = updated.renderDistance
+                    showFPS = updated.showFPS
+                    showCoordinates = updated.showCoordinates
+                }
+            }
         }
         .sheet(isPresented: $showNewProfile) {
             NavigationStack {
@@ -310,6 +393,24 @@ struct ContentView: View {
                                         .foregroundStyle(.green)
                                 }
                             }
+                        }
+                        .contextMenu {
+                            Button {
+                                profileBeingEdited = profile
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                            }
+                            Button {
+                                model.duplicateProfile(profile)
+                            } label: {
+                                Label("Duplicate", systemImage: "plus.square.on.square")
+                            }
+                            Button(role: .destructive) {
+                                model.deleteProfile(profile)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                            .disabled(model.profiles.count == 1)
                         }
                     }
                 }
