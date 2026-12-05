@@ -271,7 +271,7 @@ enum LuaRunner {
             }
             let description = error.localizedDescription
             let pattern = ":(\\d+):"
-            let line = try? NSRegularExpression(pattern: pattern).firstMatch(in: description, range: NSRange(description.startIndex..., in: description)).flatMap {
+            let line = try? NSRegularExpression(pattern: pattern).firstMatch(in: description, range: NSRange(location: 0, length: (description as NSString).length)).flatMap {
                 Range($0.range(at: 1), in: description).flatMap { Int(description[$0]) }
             }
             let detail = line.map { "Lua error at line \($0): \(description)" } ?? "Lua error: \(description)"
