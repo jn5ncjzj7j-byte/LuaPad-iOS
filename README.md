@@ -8,6 +8,11 @@ Version 0.1.1 — profile management update in progress. The former LuaPad edito
 
 ## Current implementation
 
+- Export saved client profiles as a JSON backup
+- Import and validate JSON profile backups
+- Search imported resource-pack files
+- View imported pack file size and modification date
+
 - Native SwiftUI app for iPhone and iPad
 - Overview dashboard
 - Reads the maximum refresh rate reported by iOS
