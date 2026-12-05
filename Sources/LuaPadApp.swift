@@ -69,10 +69,9 @@ enum LuaRunner {
         let state = LuaState(libraries: .all)
         defer { state.close() }
         do {
-            state.getglobal("load")
-            try state.pcall(source)
-            try state.pcall()
-            return "Execution completed successfully.\n\nLua print output will be added in a later build."
+            try state.load(string: source, name: "Untitled.lua")
+            try state.pcall(nargs: 0, nret: 0)
+            return "Execution completed successfully."
         } catch {
             return "Lua error: \(error.localizedDescription)"
         }
