@@ -59,6 +59,13 @@ The 0.5.0 feature implementation is in place. The latest app-source revision pas
 
 The app is still version 0.4.0. The 0.5.0 work should not be considered a released version until device testing and release checks are complete.
 
+
+## iOS device build
+
+Every push to `main` now builds both the simulator app and an unsigned device IPA in GitHub Actions. Open the latest successful run under the repository's Actions tab and download the `LuaPad-unsigned-IPA` artifact.
+
+The IPA is built for physical iPhone and iPad hardware, but it is unsigned. It must be signed with your own Apple account by a compatible local sideloading/signing app before iOS will install it. It is not a TestFlight or App Store build. The artifact is retained for 14 days.
+
 ## Build
 
 1. Install Xcode and XcodeGen on a Mac.
