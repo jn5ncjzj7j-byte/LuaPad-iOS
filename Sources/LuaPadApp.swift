@@ -148,9 +148,9 @@ final class EditorModel: ObservableObject {
     func renameCurrent(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
-        let extension = currentScript.name.lowercased().hasSuffix(".luau") ? ".luau" : ".lua"
+        let fileExtension = currentScript.name.lowercased().hasSuffix(".luau") ? ".luau" : ".lua"
         let withoutExtension = trimmed.replacingOccurrences(of: ".lua", with: "", options: [.caseInsensitive, .anchored]).replacingOccurrences(of: ".luau", with: "", options: [.caseInsensitive, .anchored])
-        scripts[index].name = withoutExtension + extension
+        scripts[index].name = withoutExtension + fileExtension
         output = "Renamed script to \(scripts[index].name)"
     }
 
