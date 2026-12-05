@@ -346,7 +346,19 @@ struct ContentView: View {
                 }
                 Section("Imported files") {
                     if model.packFiles.isEmpty {
-                        ContentUnavailableView("No resource packs yet", systemImage: "shippingbox", description: Text("Import a .mcpack, .mcaddon, or .zip file to keep a copy in this app."))
+                        VStack(spacing: 10) {
+                            Image(systemName: "shippingbox")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text("No resource packs yet")
+                                .font(.headline)
+                            Text("Import a .mcpack, .mcaddon, or .zip file to keep a copy in this app.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28)
                     } else {
                         ForEach(model.packFiles) { pack in
                             HStack {
