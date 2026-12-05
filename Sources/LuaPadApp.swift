@@ -387,9 +387,11 @@ struct LuaCodeEditor: UIViewRepresentable {
                         if chars[index] == closing {
                             depth -= 1
                             if depth == 0 {
-                                storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.25), range: NSRange(location: (text as NSString).range(of: String(current), options: [], range: NSRange(location: 0, length: (text as NSString).length)).location, length: 1))
-                                let location = (text as NSString).range(of: String(closing), options: [], range: NSRange(location: 0, length: (text as NSString).length))
-                                if location.location != NSNotFound { storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.25), range: location) }
+                                let openingLocation = (String(chars.prefix(candidate)) as NSString).length
+                                let closingLocation = (String(chars.prefix(index)) as NSString).length
+                                let tint = UIColor.systemYellow.withAlphaComponent(0.25)
+                                storage.addAttribute(.backgroundColor, value: tint, range: NSRange(location: openingLocation, length: 1))
+                                storage.addAttribute(.backgroundColor, value: tint, range: NSRange(location: closingLocation, length: 1))
                                 break
                             }
                         }
@@ -402,8 +404,11 @@ struct LuaCodeEditor: UIViewRepresentable {
                             if chars[index] == opening {
                                 depth -= 1
                                 if depth == 0 {
-                                    let location = (text as NSString).range(of: String(opening), options: [], range: NSRange(location: 0, length: (text as NSString).length))
-                                    if location.location != NSNotFound { storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.25), range: location) }
+                                    let openingLocation = (String(chars.prefix(index)) as NSString).length
+                                    let closingLocation = (String(chars.prefix(candidate)) as NSString).length
+                                    let tint = UIColor.systemYellow.withAlphaComponent(0.25)
+                                    storage.addAttribute(.backgroundColor, value: tint, range: NSRange(location: openingLocation, length: 1))
+                                    storage.addAttribute(.backgroundColor, value: tint, range: NSRange(location: closingLocation, length: 1))
                                     break
                                 }
                             }
@@ -778,8 +783,13 @@ struct ContentView: View {
 
     private var completionSuggestions: [String] {
         let words = ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "assert", "collectgarbage", "dofile", "error", "getmetatable", "ipairs", "load", "next", "pairs", "pcall", "print", "rawequal", "rawget", "rawlen", "rawset", "require", "select", "setmetatable", "tonumber", "tostring", "type", "warn", "xpcall", "math", "string", "table", "utf8", "coroutine"]
+        let source = model.source
+        let expression = try? NSRegularExpression(pattern: "\\b[A-Za-z_][A-Za-z0-9_]*\\b")
+        let matches = expression?.matches(in: source, range: NSRange(location: 0, length: (source as NSString).length)) ?? []
+        let scriptNames = matches.compactMap { Range($0.range, in: source).map { String(source[$0]) } }
         let prefix = model.completionPrefix.lowercased()
-        return words.filter { $0.lowercased().hasPrefix(prefix) && $0 != model.completionPrefix }.prefix(7).map { $0 }
+        let candidates = Array(Set(words + scriptNames)).sorted()
+        return candidates.filter { $0.lowercased().hasPrefix(prefix) && $0 != model.completionPrefix }.prefix(7).map { $0 }
     }
 
     private var tabBar: some View {
