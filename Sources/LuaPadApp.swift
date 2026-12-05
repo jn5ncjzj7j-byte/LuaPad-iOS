@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import Lua
 
@@ -16,8 +17,9 @@ final class LuaOutput: @unchecked Sendable {
     private var lines: [String] = []
 
     func append(_ line: String) {
+        let timestamp = Date.now.formatted(date: .omitted, time: .standard)
         lock.lock()
-        lines.append(line)
+        lines.append("[\(timestamp)] \(line)")
         lock.unlock()
     }
 
@@ -38,7 +40,7 @@ for i = 1, 5 do
 end
 print("Total:", total)
 """
-    @Published var output = "LuaPad 0.2.0\nEmbedded Lua 5.4 runtime"
+    @Published var output = "LuaPad 0.3.0\nEmbedded Lua 5.4 runtime"
     @Published var isRunning = false
     @Published var fileName = "Untitled.lua"
 
@@ -47,8 +49,9 @@ print("Total:", total)
         isRunning = true
         output = "Running…"
         let code = source
+        let name = fileName
         Task.detached(priority: .userInitiated) {
-            let result = LuaRunner.execute(code)
+            let result = LuaRunner.execute(code, name: name)
             await MainActor.run {
                 self.output = result
                 self.isRunning = false
@@ -58,7 +61,7 @@ print("Total:", total)
 
     func stop() {
         guard isRunning else { return }
-        output += "\nStop is not available while a Lua script is executing."
+        output += "\nStopping is not supported yet. The current script will finish on its own."
     }
 
     func clear() {
@@ -66,11 +69,12 @@ print("Total:", total)
     }
 
     func importScript(_ url: URL) {
-        guard url.startAccessingSecurityScopedResource() else {
-            output = "Unable to access the selected file."
-            return
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
         }
-        defer { url.stopAccessingSecurityScopedResource() }
         do {
             source = try String(contentsOf: url, encoding: .utf8)
             fileName = url.lastPathComponent
@@ -82,7 +86,7 @@ print("Total:", total)
 }
 
 enum LuaRunner {
-    static func execute(_ source: String) -> String {
+    static func execute(_ source: String, name: String) -> String {
         let state = LuaState(libraries: .safe)
         let console = LuaOutput()
         defer { state.close() }
@@ -100,14 +104,93 @@ enum LuaRunner {
         })
         state.setglobal(name: "print")
         do {
-            try state.load(string: source, name: "Untitled.lua")
+            try state.load(string: source, name: name)
             try state.pcall(nargs: 0, nret: 0)
             let printed = console.text()
-            return printed.isEmpty ? "Execution completed successfully." : printed + "\n\nExecution completed successfully."
+            let completion = "[\(Date.now.formatted(date: .omitted, time: .standard))] Execution completed successfully."
+            return printed.isEmpty ? completion : printed + "\n" + completion
         } catch {
             let printed = console.text()
-            let message = "Lua error: \(error.localizedDescription)"
+            let message = "[\(Date.now.formatted(date: .omitted, time: .standard))] Lua error: \(error.localizedDescription)"
             return printed.isEmpty ? message : printed + "\n" + message
+        }
+    }
+}
+
+struct LuaCodeEditor: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        view.autocorrectionType = .no
+        view.autocapitalizationType = .none
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.backgroundColor = .secondarySystemBackground
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        view.keyboardDismissMode = .interactive
+        view.alwaysBounceVertical = true
+        view.text = text
+        Self.highlight(view)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.parent = self
+        guard view.text != text else { return }
+        let selection = view.selectedRange
+        view.text = text
+        Self.highlight(view)
+        view.selectedRange = NSRange(location: min(selection.location, (text as NSString).length), length: 0)
+    }
+
+    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        view.delegate = nil
+    }
+
+    static func highlight(_ view: UITextView) {
+        let text = view.text ?? ""
+        let storage = view.textStorage
+        let fullRange = NSRange(location: 0, length: (text as NSString).length)
+        let font = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        storage.beginEditing()
+        storage.setAttributes([.font: font, .foregroundColor: UIColor.label], range: fullRange)
+
+        let rules: [(String, UIColor)] = [
+            ("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'", .systemRed),
+            ("\\b(and|break|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)\\b", .systemPurple),
+            ("\\b[0-9]+(?:\\.[0-9]+)?\\b", .systemOrange),
+            ("\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()", .systemBlue),
+            ("--[^\\n]*", .secondaryLabel)
+        ]
+
+        for (pattern, color) in rules {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for match in regex.matches(in: text, range: fullRange) {
+                storage.addAttribute(.foregroundColor, value: color, range: match.range)
+            }
+        }
+        storage.endEditing()
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: LuaCodeEditor
+
+        init(_ parent: LuaCodeEditor) {
+            self.parent = parent
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            parent.text = textView.text
+            let selection = textView.selectedRange
+            LuaCodeEditor.highlight(textView)
+            textView.selectedRange = selection
         }
     }
 }
@@ -144,13 +227,8 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
 
-                TextEditor(text: $model.source)
-                    .font(.system(size: 14, design: .monospaced))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal, 8)
+                LuaCodeEditor(text: $model.source)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .secondarySystemBackground))
 
                 HStack(spacing: 12) {
                     Button {
@@ -161,6 +239,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
+                    .keyboardShortcut("r", modifiers: [.command])
                     .disabled(model.isRunning)
 
                     Button {
@@ -210,7 +289,7 @@ struct ContentView: View {
             .fileExporter(
                 isPresented: $showExporter,
                 document: LuaDocument(text: model.source),
-                contentType: .plainText,
+                contentType: .sourceCode,
                 defaultFilename: model.fileName
             ) { result in
                 if case .success = result {
