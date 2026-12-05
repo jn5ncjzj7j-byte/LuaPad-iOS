@@ -21,9 +21,11 @@ Early development — version 0.4.0.
 - Show Lua execution errors
 - Import Lua source files into separate tabs
 - Export the currently selected script
-- Command-R keyboard shortcut to run the current script
-- Command-N keyboard shortcut to create a script
-- Command-Option-W keyboard shortcut to close the current tab
+- Command-R and Ctrl-R keyboard shortcuts to run the current script
+- Command-N and Ctrl-N keyboard shortcuts to create a script
+- Ctrl-S keyboard shortcut to export the current script
+- Command-Option-W and Ctrl-W keyboard shortcuts to close the current tab
+- Standard text-editing shortcuts such as Ctrl-Z, Ctrl-A, Ctrl-C, and Ctrl-V are handled by iPadOS
 - Uses Lua's safe standard-library subset
 - No accounts, subscriptions, or analytics
 
