@@ -66,6 +66,17 @@ Every push to `main` now builds both the simulator app and an unsigned device IP
 
 The IPA is built for physical iPhone and iPad hardware, but it is unsigned. It must be signed with your own Apple account by a compatible local sideloading/signing app before iOS will install it. It is not a TestFlight or App Store build. The artifact is retained for 14 days.
 
+## Roblox Luau support
+
+LuaPad can open and edit Roblox `.luau` source files alongside regular `.lua` files.
+
+- Detects `.luau` files and keeps the extension when renaming or duplicating scripts
+- Adds common Roblox globals, services, datatypes, and methods to autocomplete
+- Keeps Roblox Luau scripts in editor-only mode so they are not mistakenly executed by the embedded Lua 5.4 runtime
+- Export the selected `.luau` file and open it in Roblox Studio to test it in your own experience
+
+This is an editor and file workflow, not a Roblox client executor. LuaPad does not inject code into Roblox, bypass platform protections, or execute scripts inside another app. The embedded runtime remains Lua 5.4 and is not a Luau runtime.
+
 ## Build
 
 1. Install Xcode and XcodeGen on a Mac.
