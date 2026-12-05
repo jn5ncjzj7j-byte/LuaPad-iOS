@@ -4,17 +4,20 @@ A native, open-source Lua 5.4 scripting environment for iPhone and iPad.
 
 ## Status
 
-Early development — version 0.2.0. LuaPad includes a SwiftUI editor, embedded Lua runtime, a live output console for Lua's `print()`, and script import/export.
+Early development — version 0.3.0.
 
 ## Features
 
 - Native SwiftUI interface for iPhone and iPad
 - Embedded Lua 5.4 runtime
-- Monospaced script editor
+- Monospaced code editor with Lua syntax highlighting
+- Highlighted strings, keywords, numbers, function calls, and comments
 - Run Lua scripts locally
 - Capture multi-argument `print()` output in the console
+- Timestamped console output and execution messages
 - Show Lua execution errors
-- Import and export Lua files
+- Import and export Lua source files
+- Command-R keyboard shortcut to run the current script
 - Uses Lua's safe standard-library subset
 - No accounts, subscriptions, or analytics
 
@@ -35,7 +38,8 @@ Scripts execute inside the app's embedded Lua virtual machine. LuaPad opens Lua'
 ## Current limitations
 
 - The Stop control does not yet interrupt a running script.
-- Syntax highlighting and multi-file projects are not implemented yet.
+- Syntax highlighting is a lightweight editor highlighter, not a full language server.
+- Multi-file project management is not implemented yet.
 - Lua scripts run locally; there is no remote execution service.
 
 ## License
