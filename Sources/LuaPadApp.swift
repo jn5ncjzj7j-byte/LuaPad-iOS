@@ -609,15 +609,19 @@ struct ContentView: View {
 
                 HStack(spacing: 12) {
                     Button {
-                        model.run()
+                        if model.isLuauScript {
+                            showExporter = true
+                        } else {
+                            model.run()
+                        }
                     } label: {
-                        Label(model.isLuauScript ? "Open in Studio" : (model.isRunning ? "Running" : "Run"), systemImage: model.isLuauScript ? "square.and.arrow.up" : (model.isRunning ? "hourglass" : "play.fill"))
+                        Label(model.isLuauScript ? "Export for Studio" : (model.isRunning ? "Running" : "Run"), systemImage: model.isLuauScript ? "square.and.arrow.up" : (model.isRunning ? "hourglass" : "play.fill"))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
                     .keyboardShortcut("r", modifiers: [.command])
-                    .disabled(model.isRunning || model.isLuauScript)
+                    .disabled(model.isRunning)
 
                     Button {
                         model.stop()
