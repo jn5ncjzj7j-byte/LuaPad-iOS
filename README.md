@@ -4,7 +4,7 @@ A native, open-source Lua 5.4 scripting environment for iPhone and iPad.
 
 ## Status
 
-Early development — version 0.4.0.
+Early development — current app version 0.4.0, with 0.5.0 work in progress. The latest iOS Simulator build is passing.
 
 ## Features
 
@@ -24,8 +24,22 @@ Early development — version 0.4.0.
 - Command-R keyboard shortcut to run the current script
 - Command-N keyboard shortcut to create a script
 - Command-Option-W keyboard shortcut to close the current tab
+- Ctrl-R to run, Ctrl-N to create a script, Ctrl-S to export, and Ctrl-W to close the current tab when using a Windows-style keyboard
 - Uses Lua's safe standard-library subset
 - No accounts, subscriptions, or analytics
+
+## Current progress
+
+The 0.5.0 milestone is in progress. The latest GitHub Actions iOS Simulator build passed after the editor-model initialization fix.
+
+### Completed in the current development cycle
+- Fixed the editor-model initialization order that caused the previous Swift build failure
+- Added interruptible Lua execution using LuaSwift instruction-count hooks
+- Connected the Stop control to request cancellation and report when execution stops
+- Added clearer running-state text on the Run control
+- Verified the latest source builds for the iOS Simulator in GitHub Actions
+
+The Stop implementation has passed compilation, but still needs testing on a physical iPhone or iPad. It checks for cancellation between Lua instruction batches; a script blocked inside a long-running native operation may not stop immediately.
 
 ## Planned development
 
@@ -39,22 +53,20 @@ The next planned milestone is **0.5.0**. These items are planned work, not featu
 - Improved line-number alignment while scrolling and wrapping
 
 ### Executor improvements
-- Clearer runtime errors with script line and location information where LuaSwift exposes it
+- Clearer runtime errors with script line and location information
 - Execution history
-- More useful run-state feedback
-- Investigate safe script interruption for a functional Stop control
+- More detailed execution-state feedback
+- Test and refine Stop behavior on a physical iOS device, including edge cases
 
 ### Script and project management
 - Rename and duplicate script tabs
 - Export all scripts together as a project
 - More reliable script storage and recovery
 
-### Development order
-1. Verify and restore a passing iOS build before adding new features.
-2. Fix the current keyboard-shortcut change or remove it if it cannot be made reliable.
-3. Improve executor errors and execution-state handling.
-4. Add editor navigation and autocomplete.
-5. Add project export and script-management improvements.
+### Testing and release
+- Test the editor, keyboard shortcuts, and Stop control on iPhone and iPad
+- Keep the GitHub Actions iOS Simulator build passing
+- Prepare the 0.5.0 release notes and release
 
 ## Build
 
@@ -72,7 +84,7 @@ Scripts execute inside the app's embedded Lua virtual machine. LuaPad opens Lua'
 
 ## Current limitations
 
-- The Stop control does not yet interrupt a running script.
+- Stop requests interruption between Lua instruction batches; it may not immediately interrupt a script blocked inside a native operation, and physical-device testing is still pending.
 - Syntax highlighting is a lightweight editor highlighter, not a full language server.
 - Line numbers currently count source lines; wrapped visual lines are not separately numbered.
 - Scripts are stored locally in the app's preferences and are not synced between devices.
