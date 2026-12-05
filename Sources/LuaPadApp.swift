@@ -368,7 +368,7 @@ struct LuaCodeEditor: UIViewRepresentable {
         }
         if let caret, !text.isEmpty {
             let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}"]
-            let reverse = [")": "(", "]": "[", "}": "{"]
+            let reverse: [Character: Character] = [")": "(", "]": "[", "}": "{"]
             let chars = Array(text)
             let position = min(max(0, caret), chars.count)
             let candidate = position > 0 ? position - 1 : position
