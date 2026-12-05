@@ -4,7 +4,7 @@ A native, open-source Lua 5.4 scripting environment for iPhone and iPad.
 
 ## Status
 
-Early development — current app version 0.4.0, with 0.5.0 work in progress. The latest iOS build is being rechecked after a Swift compile fix.
+Early development — current app version 0.4.0, with 0.5.0 work in progress. The Roblox-specific editor mode has been removed. A fresh iOS build is running for this change.
 
 ## Features
 
@@ -36,7 +36,7 @@ Early development — current app version 0.4.0, with 0.5.0 work in progress. Th
 
 ## Current progress
 
-The 0.5.0 feature implementation is in place. The latest confirmed successful full build is GitHub Actions run 24. Run 27 failed because `extension` was used as a local variable name in the rename function; that reserved-keyword error has been corrected. Run 28 and the follow-up build after the correction are being checked.
+The 0.5.0 Lua editor feature implementation is in place. GitHub Actions run 30 confirmed the previous code builds successfully. A new build is required after the Roblox-specific code removal.
 
 ### Completed in the 0.5.0 development cycle
 - Fixed the editor-model initialization order that caused a previous Swift build failure
@@ -66,17 +66,9 @@ Every push to `main` now builds both the simulator app and an unsigned device IP
 
 The IPA is built for physical iPhone and iPad hardware, but it is unsigned. It must be signed with your own Apple account by a compatible local sideloading/signing app before iOS will install it. It is not a TestFlight or App Store build. The artifact is retained for 14 days.
 
-## Roblox Luau support
+## Project scope
 
-LuaPad can open and edit Roblox `.luau` source files alongside regular `.lua` files.
-
-- Detects `.luau` files and keeps the extension when renaming or duplicating scripts
-- Adds common Roblox globals, services, datatypes, and methods to autocomplete
-- Keeps Roblox Luau scripts in editor-only mode so they are not mistakenly executed by the embedded Lua 5.4 runtime
-- The main action button changes to **Export for Studio** for `.luau` files and opens the iOS export/share flow
-- Export the selected `.luau` file and open it in Roblox Studio to test it in your own experience
-
-This is an editor and file workflow, not a Roblox client executor. LuaPad does not inject code into Roblox, bypass platform protections, or execute scripts inside another app. The embedded runtime remains Lua 5.4 and is not a Luau runtime. The next major technical milestone is evaluating a genuine Luau runtime that can run scripts inside LuaPad's own isolated sandbox, with Roblox APIs simulated only where explicitly implemented. It will not connect to or execute inside the live Roblox iOS client.
+LuaPad is a standalone Lua 5.4 editor and local scripting environment. Roblox-specific `.luau` editing, Roblox autocomplete, and Studio export actions have been removed. It does not load code into third-party apps.
 
 ## Build
 
