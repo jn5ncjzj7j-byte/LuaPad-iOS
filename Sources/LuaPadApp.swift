@@ -51,6 +51,25 @@ final class LuaOutput: @unchecked Sendable {
     }
 }
 
+final class LuaExecutionControl: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+}
+
+struct LuaExecutionStopped: Error {}
+
 @MainActor
 final class EditorModel: ObservableObject {
     @Published var scripts = [LuaScript()] {
@@ -61,6 +80,7 @@ final class EditorModel: ObservableObject {
     }
     @Published var output = "LuaPad 0.4.0\nEmbedded Lua 5.4 runtime"
     @Published var isRunning = false
+    private var executionControl: LuaExecutionControl?
 
     init() {
         let loadedScripts: [LuaScript]
@@ -137,22 +157,26 @@ final class EditorModel: ObservableObject {
 
     func run() {
         guard !isRunning else { return }
+        let control = LuaExecutionControl()
+        executionControl = control
         isRunning = true
         output = "Running \(fileName)…"
         let code = source
         let name = fileName
         Task.detached(priority: .userInitiated) {
-            let result = LuaRunner.execute(code, name: name)
+            let result = LuaRunner.execute(code, name: name, control: control)
             await MainActor.run {
                 self.output = result
                 self.isRunning = false
+                self.executionControl = nil
             }
         }
     }
 
     func stop() {
-        guard isRunning else { return }
-        output += "\nStopping is not supported yet. The current script will finish on its own."
+        guard isRunning, let executionControl else { return }
+        executionControl.cancel()
+        output += "\nStop requested. Waiting for the next Lua interrupt check…"
     }
 
     func clear() {
@@ -161,7 +185,7 @@ final class EditorModel: ObservableObject {
 }
 
 enum LuaRunner {
-    static func execute(_ source: String, name: String) -> String {
+    static func execute(_ source: String, name: String, control: LuaExecutionControl) -> String {
         let state = LuaState(libraries: .safe)
         let console = LuaOutput()
         defer { state.close() }
@@ -178,6 +202,11 @@ enum LuaRunner {
             return 0
         })
         state.setglobal(name: "print")
+        state.setHook(mask: [.count], count: 1000) { _, _, _ in
+            if control.isCancelled {
+                throw LuaExecutionStopped()
+            }
+        }
         do {
             try state.load(string: source, name: name)
             try state.pcall(nargs: 0, nret: 0)
@@ -186,7 +215,12 @@ enum LuaRunner {
             return printed.isEmpty ? completion : printed + "\n" + completion
         } catch {
             let printed = console.text()
-            let message = "[\(Date.now.formatted(date: .omitted, time: .standard))] Lua error: \(error.localizedDescription)"
+            let timestamp = Date.now.formatted(date: .omitted, time: .standard)
+            if control.isCancelled {
+                let message = "[\(timestamp)] Execution stopped."
+                return printed.isEmpty ? message : printed + "\n" + message
+            }
+            let message = "[\(timestamp)] Lua error: \(error.localizedDescription)"
             return printed.isEmpty ? message : printed + "\n" + message
         }
     }
@@ -366,7 +400,7 @@ struct ContentView: View {
                     Button {
                         model.run()
                     } label: {
-                        Label("Run", systemImage: "play.fill")
+                        Label(model.isRunning ? "Running" : "Run", systemImage: model.isRunning ? "hourglass" : "play.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
