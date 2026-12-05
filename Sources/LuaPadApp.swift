@@ -12,7 +12,7 @@ struct LuaPadApp: App {
     }
 }
 
-struct LuaScript: Identifiable, Equatable {
+struct LuaScript: Identifiable, Equatable, Codable {
     let id: UUID
     var name: String
     var source: String
@@ -53,13 +53,28 @@ final class LuaOutput: @unchecked Sendable {
 
 @MainActor
 final class EditorModel: ObservableObject {
-    @Published var scripts = [LuaScript()]
-    @Published var selectedScriptID: UUID
+    @Published var scripts = [LuaScript()] {
+        didSet { persistScripts() }
+    }
+    @Published var selectedScriptID: UUID {
+        didSet { UserDefaults.standard.set(selectedScriptID.uuidString, forKey: "LuaPad.selectedScriptID") }
+    }
     @Published var output = "LuaPad 0.4.0\nEmbedded Lua 5.4 runtime"
     @Published var isRunning = false
 
     init() {
-        selectedScriptID = scripts[0].id
+        if let data = UserDefaults.standard.data(forKey: "LuaPad.scripts"),
+           let saved = try? JSONDecoder().decode([LuaScript].self, from: data),
+           !saved.isEmpty {
+            scripts = saved
+        }
+        let savedID = UserDefaults.standard.string(forKey: "LuaPad.selectedScriptID").flatMap(UUID.init(uuidString:))
+        selectedScriptID = scripts.first(where: { $0.id == savedID })?.id ?? scripts[0].id
+    }
+
+    private func persistScripts() {
+        guard let data = try? JSONEncoder().encode(scripts) else { return }
+        UserDefaults.standard.set(data, forKey: "LuaPad.scripts")
     }
 
     var currentScript: LuaScript {
@@ -268,7 +283,7 @@ final class LuaEditorContainer: UIView {
         backgroundColor = .secondarySystemBackground
         gutter.backgroundColor = .tertiarySystemBackground
         gutter.clipsToBounds = true
-        lineNumbers.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        lineNumbers.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         lineNumbers.textColor = .secondaryLabel
         lineNumbers.textAlignment = .right
         lineNumbers.numberOfLines = 0
@@ -291,9 +306,8 @@ final class LuaEditorContainer: UIView {
     func updateLineNumbers() {
         let count = max(1, (textView.text ?? "").components(separatedBy: "\n").count)
         let numbers = (1...count).map(String.init).joined(separator: "\n")
-        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         let lineHeight = textView.font?.lineHeight ?? 17
-        lineNumbers.font = font
+        lineNumbers.font = textView.font
         lineNumbers.text = numbers
         lineNumbers.frame = CGRect(
             x: 4,
@@ -390,9 +404,6 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
-                    Button("Tab") {
-                        model.updateSource(model.source + "    ")
-                    }
                     Button("Done") {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     }
