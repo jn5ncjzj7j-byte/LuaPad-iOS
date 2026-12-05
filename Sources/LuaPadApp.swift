@@ -436,8 +436,16 @@ struct ContentView: View {
                 Group {
                     Button("New Script") { model.newScript() }
                         .keyboardShortcut("n", modifiers: [.command])
+                    Button("New Script (Windows)") { model.newScript() }
+                        .keyboardShortcut("n", modifiers: [.control])
+                    Button("Run (Windows)") { model.run() }
+                        .keyboardShortcut("r", modifiers: [.control])
+                    Button("Save (Windows)") { showExporter = true }
+                        .keyboardShortcut("s", modifiers: [.control])
                     Button("Close Tab") { model.closeCurrentScript() }
                         .keyboardShortcut("w", modifiers: [.command, .option])
+                    Button("Close Tab (Windows)") { model.closeCurrentScript() }
+                        .keyboardShortcut("w", modifiers: [.control])
                 }
                 .hidden()
             }
