@@ -88,6 +88,10 @@ enum LuaRunner {
         defer { state.close() }
         state.push(closure: { (lua: LuaState) -> CInt in
             let count = lua.gettop()
+            if count == 0 {
+                console.append("")
+                return 0
+            }
             let values = (1...count).map { index in
                 lua.tostring(CInt(index), convert: true) ?? "nil"
             }
