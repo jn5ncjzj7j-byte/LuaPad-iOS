@@ -118,6 +118,10 @@ final class EditorModel: ObservableObject {
         currentScript.name
     }
 
+    var isLuauScript: Bool {
+        currentScript.name.lowercased().hasSuffix(".luau")
+    }
+
     func updateSource(_ value: String) {
         guard let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
         scripts[index].source = value
@@ -144,14 +148,18 @@ final class EditorModel: ObservableObject {
     func renameCurrent(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
-        scripts[index].name = trimmed.lowercased().hasSuffix(".lua") ? trimmed : trimmed + ".lua"
+        let extension = currentScript.name.lowercased().hasSuffix(".luau") ? ".luau" : ".lua"
+        let withoutExtension = trimmed.replacingOccurrences(of: ".lua", with: "", options: [.caseInsensitive, .anchored]).replacingOccurrences(of: ".luau", with: "", options: [.caseInsensitive, .anchored])
+        scripts[index].name = withoutExtension + extension
         output = "Renamed script to \(scripts[index].name)"
     }
 
     func duplicateCurrent() {
         let original = currentScript
-        let base = original.name.hasSuffix(".lua") ? String(original.name.dropLast(4)) : original.name
-        let copy = LuaScript(name: base + " Copy.lua", source: original.source)
+        let isLuau = original.name.lowercased().hasSuffix(".luau")
+        let suffix = isLuau ? ".luau" : ".lua"
+        let base = original.name.lowercased().hasSuffix(suffix) ? String(original.name.dropLast(suffix.count)) : original.name
+        let copy = LuaScript(name: base + " Copy" + suffix, source: original.source)
         scripts.append(copy)
         selectedScriptID = copy.id
         output = "Duplicated \(original.name)"
@@ -203,7 +211,12 @@ final class EditorModel: ObservableObject {
     }
 
     func run() {
-        guard !isRunning else { return }
+        guard !isRunning, !isLuauScript else {
+            if isLuauScript {
+                output = "Roblox Luau scripts cannot run in the embedded Lua 5.4 runtime. Export this .luau file and test it in Roblox Studio."
+            }
+            return
+        }
         let control = LuaExecutionControl()
         executionControl = control
         isRunning = true
@@ -598,13 +611,13 @@ struct ContentView: View {
                     Button {
                         model.run()
                     } label: {
-                        Label(model.isRunning ? "Running" : "Run", systemImage: model.isRunning ? "hourglass" : "play.fill")
+                        Label(model.isLuauScript ? "Open in Studio" : (model.isRunning ? "Running" : "Run"), systemImage: model.isLuauScript ? "square.and.arrow.up" : (model.isRunning ? "hourglass" : "play.fill"))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
                     .keyboardShortcut("r", modifiers: [.command])
-                    .disabled(model.isRunning)
+                    .disabled(model.isRunning || model.isLuauScript)
 
                     Button {
                         model.stop()
@@ -616,6 +629,14 @@ struct ContentView: View {
                     .disabled(!model.isRunning)
                 }
                 .padding(12)
+
+                if model.isLuauScript {
+                    Text("Roblox Luau editor mode · Export this .luau file and open it in Roblox Studio to run it in your experience.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -782,7 +803,9 @@ struct ContentView: View {
     }
 
     private var completionSuggestions: [String] {
-        let words = ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "assert", "collectgarbage", "dofile", "error", "getmetatable", "ipairs", "load", "next", "pairs", "pcall", "print", "rawequal", "rawget", "rawlen", "rawset", "require", "select", "setmetatable", "tonumber", "tostring", "type", "warn", "xpcall", "math", "string", "table", "utf8", "coroutine"]
+        let luaWords = ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "assert", "collectgarbage", "dofile", "error", "getmetatable", "ipairs", "load", "next", "pairs", "pcall", "print", "rawequal", "rawget", "rawlen", "rawset", "require", "select", "setmetatable", "tonumber", "tostring", "type", "warn", "xpcall", "math", "string", "table", "utf8", "coroutine"]
+        let luauWords = ["continue", "export", "typeof", "game", "workspace", "script", "plugin", "Instance", "Vector2", "Vector3", "CFrame", "Color3", "UDim", "UDim2", "Enum", "task", "Players", "RunService", "ReplicatedStorage", "ServerStorage", "StarterGui", "StarterPlayer", "TweenService", "UserInputService", "ContextActionService", "CollectionService", "HttpService", "DataStoreService", "MarketplaceService", "Lighting", "SoundService", "Humanoid", "HumanoidRootPart", "PlayerGui", "GetService", "Connect", "WaitForChild", "FindFirstChild", "FindFirstChildOfClass", "Clone", "Destroy"]
+        let words = model.isLuauScript ? luaWords + luauWords : luaWords
         let source = model.source
         let expression = try? NSRegularExpression(pattern: "\\b[A-Za-z_][A-Za-z0-9_]*\\b")
         let matches = expression?.matches(in: source, range: NSRange(location: 0, length: (source as NSString).length)) ?? []
