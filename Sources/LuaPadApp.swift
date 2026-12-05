@@ -22,7 +22,22 @@ struct ClientProfile: Identifiable, Codable, Equatable {
 struct PackFile: Identifiable, Equatable {
     var name: String
     var url: URL
-    var id: String { name }
+    var id: String { url.absoluteString }
+    var fileSize: String {
+        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+    var modifiedDate: Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+}
+
+struct ProfileBackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
 @MainActor
@@ -63,6 +78,33 @@ final class ToolkitModel: ObservableObject {
         let profile = ClientProfile(name: "Profile \(profiles.count + 1)")
         profiles.append(profile)
         selectedProfileID = profile.id
+    }
+
+    func exportProfiles() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(profiles)
+    }
+
+    func importProfiles(from data: Data) throws {
+        let imported = try JSONDecoder().decode([ClientProfile].self, from: data)
+        guard !imported.isEmpty, imported.count <= 100 else { throw ToolkitError.invalidProfileBackup }
+        var normalized: [ClientProfile] = []
+        var usedIDs = Set<UUID>()
+        for var profile in imported {
+            let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 60 else { throw ToolkitError.invalidProfileBackup }
+            if !usedIDs.insert(profile.id).inserted {
+                profile.id = UUID()
+                usedIDs.insert(profile.id)
+            }
+            profile.name = name
+            profile.targetFPS = [0, 30, 60, 90, 120].contains(profile.targetFPS) ? profile.targetFPS : 60
+            profile.renderDistance = min(max(profile.renderDistance, 4), 32)
+            normalized.append(profile)
+        }
+        profiles = normalized
+        selectedProfileID = normalized[0].id
     }
 
     func updateSelected(_ update: (inout ClientProfile) -> Void) {
@@ -129,9 +171,12 @@ final class ToolkitModel: ObservableObject {
 
 enum ToolkitError: LocalizedError {
     case unsupportedFile
-
+    case invalidProfileBackup
     var errorDescription: String? {
-        "Choose a .mcpack, .mcaddon, or .zip file."
+        switch self {
+        case .unsupportedFile: "Choose a .mcpack, .mcaddon, or .zip file."
+        case .invalidProfileBackup: "This profile backup is empty, too large, or contains invalid profile data."
+        }
     }
 }
 
@@ -208,6 +253,10 @@ struct ContentView: View {
     @AppStorage("BedrockToolkit.renderDistance") private var renderDistance = 12
     @State private var showPackImporter = false
     @State private var showPackExporter = false
+    @State private var showProfileImporter = false
+    @State private var showProfileExporter = false
+    @State private var profileBackupDocument = ProfileBackupDocument(data: Data())
+    @State private var packSearch = ""
     @State private var showNewProfile = false
     @State private var profileName = ""
     @State private var profileBeingEdited: ClientProfile?
@@ -246,6 +295,31 @@ struct ContentView: View {
                     }
                 }
             case .failure(let error):
+                alertMessage = error.localizedDescription
+                showAlert = true
+            }
+        }
+        .fileImporter(isPresented: $showProfileImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
+            do {
+                let urls = try result.get()
+                guard let url = urls.first else { throw ToolkitError.invalidProfileBackup }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                try model.importProfiles(from: Data(contentsOf: url))
+                let selected = model.selectedProfile
+                targetFPS = selected.targetFPS
+                renderDistance = selected.renderDistance
+                showFPS = selected.showFPS
+                showCoordinates = selected.showCoordinates
+                alertMessage = "Imported \(model.profiles.count) profiles."
+                showAlert = true
+            } catch {
+                alertMessage = error.localizedDescription
+                showAlert = true
+            }
+        }
+        .fileExporter(isPresented: $showProfileExporter, document: profileBackupDocument, contentType: .json, defaultFilename: "BedrockToolkit-Profiles.json") { result in
+            if case .failure(let error) = result {
                 alertMessage = error.localizedDescription
                 showAlert = true
             }
@@ -414,6 +488,25 @@ struct ContentView: View {
                         }
                     }
                 }
+                Section("Profile backup") {
+                    Button {
+                        do {
+                            profileBackupDocument = ProfileBackupDocument(data: try model.exportProfiles())
+                            showProfileExporter = true
+                        } catch {
+                            alertMessage = error.localizedDescription
+                            showAlert = true
+                        }
+                    } label: {
+                        Label("Export Profiles", systemImage: "square.and.arrow.up")
+                    }
+                    Button { showProfileImporter = true } label: {
+                        Label("Import Profiles", systemImage: "square.and.arrow.down")
+                    }
+                    Text("Importing a backup replaces the profiles currently saved in this app.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Section {
                     Button {
                         profileName = ""
@@ -446,7 +539,10 @@ struct ContentView: View {
                     }
                 }
                 Section("Imported files") {
-                    if model.packFiles.isEmpty {
+                    if !model.packFiles.isEmpty {
+                        TextField("Search imported packs", text: $packSearch)
+                    }
+                    if filteredPacks.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "shippingbox")
                                 .font(.largeTitle)
@@ -461,14 +557,17 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 28)
                     } else {
-                        ForEach(model.packFiles) { pack in
+                        ForEach(filteredPacks) { pack in
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(pack.name)
                                         .lineLimit(1)
-                                    Text(pack.url.pathExtension.uppercased())
+                                    Text("\(pack.url.pathExtension.uppercased()) · \(pack.fileSize)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                    Text(pack.modifiedDate, style: .date)
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
                                 }
                                 Spacer()
                                 Button {
@@ -503,6 +602,12 @@ struct ContentView: View {
             .navigationTitle("Resource Packs")
             .onAppear { model.refreshPacks() }
         }
+    }
+
+    private var filteredPacks: [PackFile] {
+        let query = packSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.packFiles }
+        return model.packFiles.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     private var settings: some View {
