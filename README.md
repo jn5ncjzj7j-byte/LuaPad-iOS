@@ -36,7 +36,7 @@ Early development — current app version 0.4.0, with 0.5.0 work in progress. Th
 
 ## Current progress
 
-The 0.5.0 feature implementation is in place. The previous iOS Simulator build passed after the runtime error and wrapped-line-number changes. GitHub Actions run 21 is checking the latest script-aware autocomplete and bracket-matching changes.
+The 0.5.0 feature implementation is in place. The latest app-source revision passed the iOS Simulator build in GitHub Actions run 21, including script-aware autocomplete and bracket-matching changes.
 
 ### Completed in the 0.5.0 development cycle
 - Fixed the editor-model initialization order that caused a previous Swift build failure
