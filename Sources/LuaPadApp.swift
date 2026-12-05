@@ -269,7 +269,13 @@ enum LuaRunner {
                 let message = "[\(timestamp)] Execution stopped."
                 return printed.isEmpty ? message : printed + "\n" + message
             }
-            let message = "[\(timestamp)] Lua error: \(error.localizedDescription)"
+            let description = error.localizedDescription
+            let pattern = ":(\\d+):"
+            let line = try? NSRegularExpression(pattern: pattern).firstMatch(in: description, range: NSRange(description.startIndex..., in: description)).flatMap {
+                Range($0.range(at: 1), in: description).flatMap { Int(description[$0]) }
+            }
+            let detail = line.map { "Lua error at line \($0): \(description)" } ?? "Lua error: \(description)"
+            let message = "[\(timestamp)] \(detail)"
             return printed.isEmpty ? message : printed + "\n" + message
         }
     }
@@ -486,16 +492,32 @@ final class LuaEditorContainer: UIView {
     }
 
     func updateLineNumbers() {
-        let count = max(1, (textView.text ?? "").components(separatedBy: "\n").count)
-        let numbers = (1...count).map(String.init).joined(separator: "\n")
+        let source = textView.text ?? ""
+        let layout = textView.layoutManager
+        let container = textView.textContainer
+        layout.ensureLayout(for: container)
+        let glyphRange = layout.glyphRange(for: container)
+        var visualNumbers: [String] = []
+        var previousLine = 0
+        if glyphRange.length > 0 {
+            layout.enumerateLineFragments(forGlyphRange: glyphRange) { _, _, _, fragmentRange, _ in
+                let characterRange = layout.characterRange(forGlyphRange: fragmentRange, actualGlyphRange: nil)
+                let lineNumber = (source as NSString).substring(to: min(characterRange.location, (source as NSString).length)).components(separatedBy: "\n").count
+                visualNumbers.append(lineNumber == previousLine ? "" : String(lineNumber))
+                previousLine = lineNumber
+            }
+        }
+        if visualNumbers.isEmpty {
+            visualNumbers = ["1"]
+        }
         let lineHeight = textView.font?.lineHeight ?? 17
         lineNumbers.font = textView.font
-        lineNumbers.text = numbers
+        lineNumbers.text = visualNumbers.joined(separator: "\n")
         lineNumbers.frame = CGRect(
             x: 4,
             y: 12 - textView.contentOffset.y,
             width: 30,
-            height: max(bounds.height, CGFloat(count) * lineHeight + 24)
+            height: max(bounds.height, CGFloat(visualNumbers.count) * lineHeight + 24)
         )
     }
 }
