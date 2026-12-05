@@ -21,13 +21,40 @@ Early development — version 0.4.0.
 - Show Lua execution errors
 - Import Lua source files into separate tabs
 - Export the currently selected script
-- Command-R and Ctrl-R keyboard shortcuts to run the current script
-- Command-N and Ctrl-N keyboard shortcuts to create a script
-- Ctrl-S keyboard shortcut to export the current script
-- Command-Option-W and Ctrl-W keyboard shortcuts to close the current tab
-- Standard text-editing shortcuts such as Ctrl-Z, Ctrl-A, Ctrl-C, and Ctrl-V are handled by iPadOS
+- Command-R keyboard shortcut to run the current script
+- Command-N keyboard shortcut to create a script
+- Command-Option-W keyboard shortcut to close the current tab
 - Uses Lua's safe standard-library subset
 - No accounts, subscriptions, or analytics
+
+## Planned development
+
+The next planned milestone is **0.5.0**. These items are planned work, not features currently available in the app.
+
+### Editor improvements
+- Lua autocomplete for keywords, standard-library functions, and names in the current script
+- Find and replace
+- Go to line
+- Matching-bracket highlighting
+- Improved line-number alignment while scrolling and wrapping
+
+### Executor improvements
+- Clearer runtime errors with script line and location information where LuaSwift exposes it
+- Execution history
+- More useful run-state feedback
+- Investigate safe script interruption for a functional Stop control
+
+### Script and project management
+- Rename and duplicate script tabs
+- Export all scripts together as a project
+- More reliable script storage and recovery
+
+### Development order
+1. Verify and restore a passing iOS build before adding new features.
+2. Fix the current keyboard-shortcut change or remove it if it cannot be made reliable.
+3. Improve executor errors and execution-state handling.
+4. Add editor navigation and autocomplete.
+5. Add project export and script-management improvements.
 
 ## Build
 
