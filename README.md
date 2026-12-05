@@ -11,15 +11,21 @@ Early development — current app version 0.4.0, with 0.5.0 work in progress. Th
 - Native SwiftUI interface for iPhone and iPad
 - Embedded Lua 5.4 runtime
 - Monospaced code editor with Lua syntax highlighting
-- Line-number gutter beside the editor
+- Lua autocomplete for keywords, standard-library names, and identifiers in the current script
+- Matching-bracket highlighting
+- Visual line numbers that account for wrapped editor lines
+- Find and replace across the current script
+- Go to line navigation
 - Multiple script tabs with independent source buffers
 - Script tabs and source text saved between app launches
-- Create, switch, and close script tabs
-- Run Lua scripts locally
+- Create, switch, close, rename, and duplicate script tabs
+- Run Lua scripts locally with an interruptible execution hook
 - Capture multi-argument `print()` output in the console
 - Timestamped console output and execution messages
-- Show Lua execution errors
+- Execution history for the current app session
+- Lua errors display their source line when Lua provides one
 - Import Lua source files into separate tabs
+- Import and export all scripts together as a JSON project
 - Export the currently selected script
 - Command-R keyboard shortcut to run the current script
 - Command-N keyboard shortcut to create a script
@@ -30,43 +36,28 @@ Early development — current app version 0.4.0, with 0.5.0 work in progress. Th
 
 ## Current progress
 
-The 0.5.0 milestone is in progress. The latest GitHub Actions iOS Simulator build passed after the editor-model initialization fix.
+The 0.5.0 feature implementation is in place. The previous iOS Simulator build passed after the runtime error and wrapped-line-number changes. GitHub Actions run 21 is checking the latest script-aware autocomplete and bracket-matching changes.
 
-### Completed in the current development cycle
-- Fixed the editor-model initialization order that caused the previous Swift build failure
+### Completed in the 0.5.0 development cycle
+- Fixed the editor-model initialization order that caused a previous Swift build failure
 - Added interruptible Lua execution using LuaSwift instruction-count hooks
 - Connected the Stop control to request cancellation and report when execution stops
-- Added clearer running-state text on the Run control
-- Verified the latest source builds for the iOS Simulator in GitHub Actions
+- Added running-state feedback
+- Added Lua keyword, standard-library, and current-script identifier suggestions
+- Added find and replace, go to line, and matching-bracket highlighting
+- Improved line-number alignment for wrapped visual lines
+- Added execution history and source-line information for Lua errors
+- Added script rename and duplicate actions
+- Added JSON project import and export for all scripts
+- Added support for Windows-style Ctrl keyboard shortcuts
 
-The Stop implementation has passed compilation, but still needs testing on a physical iPhone or iPad. It checks for cancellation between Lua instruction batches; a script blocked inside a long-running native operation may not stop immediately.
+### Remaining verification
+- Confirm the latest GitHub Actions build passes
+- Test Stop, editor navigation, autocomplete, project import/export, and keyboard shortcuts on a physical iPhone or iPad
+- Check long-running native Lua operations, which may not respond immediately to Stop
+- Prepare and verify the 0.5.0 release
 
-## Planned development
-
-The next planned milestone is **0.5.0**. These items are planned work, not features currently available in the app.
-
-### Editor improvements
-- Lua autocomplete for keywords, standard-library functions, and names in the current script
-- Find and replace
-- Go to line
-- Matching-bracket highlighting
-- Improved line-number alignment while scrolling and wrapping
-
-### Executor improvements
-- Clearer runtime errors with script line and location information
-- Execution history
-- More detailed execution-state feedback
-- Test and refine Stop behavior on a physical iOS device, including edge cases
-
-### Script and project management
-- Rename and duplicate script tabs
-- Export all scripts together as a project
-- More reliable script storage and recovery
-
-### Testing and release
-- Test the editor, keyboard shortcuts, and Stop control on iPhone and iPad
-- Keep the GitHub Actions iOS Simulator build passing
-- Prepare the 0.5.0 release notes and release
+The app is still version 0.4.0. The 0.5.0 work should not be considered a released version until device testing and release checks are complete.
 
 ## Build
 
@@ -86,9 +77,7 @@ Scripts execute inside the app's embedded Lua virtual machine. LuaPad opens Lua'
 
 - Stop requests interruption between Lua instruction batches; it may not immediately interrupt a script blocked inside a native operation, and physical-device testing is still pending.
 - Syntax highlighting is a lightweight editor highlighter, not a full language server.
-- Line numbers currently count source lines; wrapped visual lines are not separately numbered.
 - Scripts are stored locally in the app's preferences and are not synced between devices.
-- Only the selected script can be exported at a time.
 - Lua scripts run locally; there is no remote execution service.
 
 ## License
