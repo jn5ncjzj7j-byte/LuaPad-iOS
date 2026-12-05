@@ -80,6 +80,10 @@ final class EditorModel: ObservableObject {
     }
     @Published var output = "LuaPad 0.4.0\nEmbedded Lua 5.4 runtime"
     @Published var isRunning = false
+    @Published var history: [String] = []
+    @Published var requestedLine: Int?
+    @Published var completionPrefix = ""
+    @Published var completionChoice: String?
     private var executionControl: LuaExecutionControl?
 
     init() {
@@ -137,6 +141,34 @@ final class EditorModel: ObservableObject {
         output = "Closed script tab."
     }
 
+    func renameCurrent(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
+        scripts[index].name = trimmed.lowercased().hasSuffix(".lua") ? trimmed : trimmed + ".lua"
+        output = "Renamed script to \(scripts[index].name)"
+    }
+
+    func duplicateCurrent() {
+        let original = currentScript
+        let base = original.name.hasSuffix(".lua") ? String(original.name.dropLast(4)) : original.name
+        let copy = LuaScript(name: base + " Copy.lua", source: original.source)
+        scripts.append(copy)
+        selectedScriptID = copy.id
+        output = "Duplicated \(original.name)"
+    }
+
+    func replaceAll(_ find: String, with replacement: String) {
+        guard !find.isEmpty, let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
+        let before = scripts[index].source
+        let count = before.components(separatedBy: find).count - 1
+        scripts[index].source = before.replacingOccurrences(of: find, with: replacement)
+        output = "Replaced \(count) occurrence(s)."
+    }
+
+    func goToLine(_ line: Int) {
+        requestedLine = max(1, line)
+    }
+
     func importScript(_ url: URL) {
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
@@ -146,13 +178,28 @@ final class EditorModel: ObservableObject {
         }
         do {
             let content = try String(contentsOf: url, encoding: .utf8)
-            let script = LuaScript(name: url.lastPathComponent, source: content)
-            scripts.append(script)
-            selectedScriptID = script.id
-            output = "Imported \(script.name)"
+            if url.pathExtension.lowercased() == "json",
+               let imported = try? JSONDecoder().decode([LuaScript].self, from: Data(content.utf8)),
+               !imported.isEmpty {
+                scripts.append(contentsOf: imported)
+                selectedScriptID = imported[0].id
+                output = "Imported \(imported.count) project script(s)."
+            } else {
+                let script = LuaScript(name: url.lastPathComponent, source: content)
+                scripts.append(script)
+                selectedScriptID = script.id
+                output = "Imported \(script.name)"
+            }
         } catch {
             output = "Import error: \(error.localizedDescription)"
         }
+    }
+
+    var projectJSON: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(scripts) else { return "[]" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     func run() {
@@ -167,6 +214,8 @@ final class EditorModel: ObservableObject {
             let result = LuaRunner.execute(code, name: name, control: control)
             await MainActor.run {
                 self.output = result
+                self.history.insert("[\(Date.now.formatted(date: .numeric, time: .standard))] \(name)\n\(result)", at: 0)
+                self.history = Array(self.history.prefix(50))
                 self.isRunning = false
                 self.executionControl = nil
             }
@@ -228,6 +277,9 @@ enum LuaRunner {
 
 struct LuaCodeEditor: UIViewRepresentable {
     @Binding var text: String
+    @Binding var requestedLine: Int?
+    @Binding var completionPrefix: String
+    @Binding var completionChoice: String?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -253,6 +305,32 @@ struct LuaCodeEditor: UIViewRepresentable {
 
     func updateUIView(_ view: LuaEditorContainer, context: Context) {
         context.coordinator.parent = self
+        if let line = requestedLine {
+            let lines = (text as NSString).components(separatedBy: "\n")
+            let target = min(max(1, line), lines.count)
+            let location = lines.prefix(target - 1).reduce(0) { $0 + ($1 as NSString).length + 1 }
+            view.textView.selectedRange = NSRange(location: min(location, (text as NSString).length), length: 0)
+            view.textView.scrollRangeToVisible(view.textView.selectedRange)
+            DispatchQueue.main.async { requestedLine = nil }
+        }
+        if let choice = completionChoice, !choice.isEmpty {
+            let selection = view.textView.selectedRange
+            let nsText = view.textView.text as NSString
+            var start = selection.location
+            while start > 0 {
+                let scalar = nsText.substring(with: NSRange(location: start - 1, length: 1))
+                if scalar.rangeOfCharacter(from: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_"))) == nil { break }
+                start -= 1
+            }
+            let range = NSRange(location: start, length: selection.location - start)
+            view.textView.textStorage.replaceCharacters(in: range, with: choice)
+            view.textView.selectedRange = NSRange(location: start + (choice as NSString).length, length: 0)
+            text = view.textView.text
+            completionPrefix = ""
+            DispatchQueue.main.async { completionChoice = nil }
+            Self.highlight(view.textView, caret: view.textView.selectedRange.location)
+            view.updateLineNumbers()
+        }
         guard view.textView.text != text else {
             view.updateLineNumbers()
             return
@@ -268,7 +346,7 @@ struct LuaCodeEditor: UIViewRepresentable {
         view.textView.delegate = nil
     }
 
-    static func highlight(_ view: UITextView) {
+    static func highlight(_ view: UITextView, caret: Int? = nil) {
         let text = view.text ?? ""
         let storage = view.textStorage
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
@@ -288,6 +366,46 @@ struct LuaCodeEditor: UIViewRepresentable {
                 storage.addAttribute(.foregroundColor, value: color, range: match.range)
             }
         }
+        if let caret, !text.isEmpty {
+            let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}"]
+            let reverse = [")": "(", "]": "[", "}": "{"]
+            let chars = Array(text)
+            let position = min(max(0, caret), chars.count)
+            let candidate = position > 0 ? position - 1 : position
+            if candidate < chars.count {
+                let current = chars[candidate]
+                if let closing = pairs[current] {
+                    var depth = 0
+                    for index in candidate..<chars.count {
+                        if chars[index] == current { depth += 1 }
+                        if chars[index] == closing {
+                            depth -= 1
+                            if depth == 0 {
+                                storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.25), range: NSRange(location: (text as NSString).range(of: String(current), options: [], range: NSRange(location: 0, length: (text as NSString).length)).location, length: 1))
+                                let location = (text as NSString).range(of: String(closing), options: [], range: NSRange(location: 0, length: (text as NSString).length))
+                                if location.location != NSNotFound { storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.25), range: location) }
+                                break
+                            }
+                        }
+                    }
+                } else if let opening = reverse[current] {
+                    var depth = 0
+                    if candidate >= 0 {
+                        for index in stride(from: candidate, through: 0, by: -1) {
+                            if chars[index] == current { depth += 1 }
+                            if chars[index] == opening {
+                                depth -= 1
+                                if depth == 0 {
+                                    let location = (text as NSString).range(of: String(opening), options: [], range: NSRange(location: 0, length: (text as NSString).length))
+                                    if location.location != NSNotFound { storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.25), range: location) }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         storage.endEditing()
     }
 
@@ -301,9 +419,34 @@ struct LuaCodeEditor: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) {
             parent.text = textView.text
             let selection = textView.selectedRange
-            LuaCodeEditor.highlight(textView)
+            LuaCodeEditor.highlight(textView, caret: selection.location)
             textView.selectedRange = selection
+            updateCompletionPrefix(textView)
             (textView.superview as? LuaEditorContainer)?.updateLineNumbers()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            LuaCodeEditor.highlight(textView, caret: textView.selectedRange.location)
+            updateCompletionPrefix(textView)
+        }
+
+        func updateCompletionPrefix(_ textView: UITextView) {
+            let nsText = textView.text as NSString
+            var start = textView.selectedRange.location
+            while start > 0 {
+                let character = nsText.substring(with: NSRange(location: start - 1, length: 1))
+                if character.rangeOfCharacter(from: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_"))) == nil { break }
+                start -= 1
+            }
+            parent.completionPrefix = nsText.substring(with: NSRange(location: start, length: textView.selectedRange.location - start))
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if text == "\t" {
+                textView.insertText("    ")
+                return false
+            }
+            return true
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -361,6 +504,15 @@ struct ContentView: View {
     @StateObject private var model = EditorModel()
     @State private var showImporter = false
     @State private var showExporter = false
+    @State private var showProjectExporter = false
+    @State private var showRename = false
+    @State private var showFindReplace = false
+    @State private var showGoToLine = false
+    @State private var showHistory = false
+    @State private var renameText = ""
+    @State private var findText = ""
+    @State private var replaceText = ""
+    @State private var lineText = ""
 
     var body: some View {
         NavigationStack {
@@ -390,11 +542,30 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
 
-                LuaCodeEditor(text: Binding(
-                    get: { model.source },
-                    set: { model.updateSource($0) }
-                ))
+                LuaCodeEditor(
+                    text: Binding(get: { model.source }, set: { model.updateSource($0) }),
+                    requestedLine: $model.requestedLine,
+                    completionPrefix: $model.completionPrefix,
+                    completionChoice: $model.completionChoice
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if !model.completionPrefix.isEmpty {
+                    let suggestions = completionSuggestions
+                    if !suggestions.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(suggestions, id: \.self) { suggestion in
+                                    Button(suggestion) { model.completionChoice = suggestion }
+                                        .font(.system(.caption, design: .monospaced))
+                                        .buttonStyle(.bordered)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                        }
+                        .padding(.vertical, 5)
+                    }
+                }
 
                 HStack(spacing: 12) {
                     Button {
@@ -442,6 +613,21 @@ struct ContentView: View {
             .navigationTitle("LuaPad")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button("Rename Script") {
+                            renameText = model.fileName
+                            showRename = true
+                        }
+                        Button("Duplicate Script", action: model.duplicateCurrent)
+                        Button("Find and Replace") { showFindReplace = true }
+                        Button("Go to Line") { showGoToLine = true }
+                        Button("Execution History") { showHistory = true }
+                        Button("Export All Scripts") { showProjectExporter = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Button("Done") {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -450,7 +636,7 @@ struct ContentView: View {
             }
             .fileImporter(
                 isPresented: $showImporter,
-                allowedContentTypes: [.plainText, .sourceCode],
+                allowedContentTypes: [.plainText, .sourceCode, .json],
                 allowsMultipleSelection: false
             ) { result in
                 if case .success(let urls) = result, let url = urls.first {
@@ -471,6 +657,83 @@ struct ContentView: View {
                     model.output = "Export error: \(error.localizedDescription)"
                 }
             }
+            .fileExporter(
+                isPresented: $showProjectExporter,
+                document: LuaDocument(text: model.projectJSON),
+                contentType: .json,
+                defaultFilename: "LuaPad-Project.json"
+            ) { result in
+                if case .success = result {
+                    model.output = "Exported \(model.scripts.count) scripts."
+                } else if case .failure(let error) = result {
+                    model.output = "Project export error: \(error.localizedDescription)"
+                }
+            }
+            .alert("Rename Script", isPresented: $showRename) {
+                TextField("Script name", text: $renameText)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") { model.renameCurrent(renameText) }
+            }
+            .sheet(isPresented: $showFindReplace) {
+                NavigationStack {
+                    Form {
+                        TextField("Find", text: $findText)
+                        TextField("Replace with", text: $replaceText)
+                        Button("Replace All") {
+                            model.replaceAll(findText, with: replaceText)
+                            showFindReplace = false
+                        }
+                        .disabled(findText.isEmpty)
+                    }
+                    .navigationTitle("Find and Replace")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showFindReplace = false }
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showGoToLine) {
+                NavigationStack {
+                    Form {
+                        TextField("Line number", text: $lineText)
+                            .keyboardType(.numberPad)
+                        Button("Go") {
+                            model.goToLine(Int(lineText) ?? 1)
+                            showGoToLine = false
+                        }
+                    }
+                    .navigationTitle("Go to Line")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showGoToLine = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
+            }
+            .sheet(isPresented: $showHistory) {
+                NavigationStack {
+                    List {
+                        if model.history.isEmpty {
+                            Text("No executions yet.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(Array(model.history.enumerated()), id: \.offset) { _, item in
+                                Text(item)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .navigationTitle("Execution History")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showHistory = false }
+                        }
+                    }
+                }
+            }
             .background {
                 Group {
                     Button("New Script") { model.newScript() }
@@ -489,6 +752,12 @@ struct ContentView: View {
                 .hidden()
             }
         }
+    }
+
+    private var completionSuggestions: [String] {
+        let words = ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "assert", "collectgarbage", "dofile", "error", "getmetatable", "ipairs", "load", "next", "pairs", "pcall", "print", "rawequal", "rawget", "rawlen", "rawset", "require", "select", "setmetatable", "tonumber", "tostring", "type", "warn", "xpcall", "math", "string", "table", "utf8", "coroutine"]
+        let prefix = model.completionPrefix.lowercased()
+        return words.filter { $0.lowercased().hasPrefix(prefix) && $0 != model.completionPrefix }.prefix(7).map { $0 }
     }
 
     private var tabBar: some View {
