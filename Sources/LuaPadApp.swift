@@ -12,6 +12,27 @@ struct LuaPadApp: App {
     }
 }
 
+struct LuaScript: Identifiable, Equatable {
+    let id: UUID
+    var name: String
+    var source: String
+
+    init(id: UUID = UUID(), name: String = "Untitled.lua", source: String = LuaScript.starter) {
+        self.id = id
+        self.name = name
+        self.source = source
+    }
+
+    static let starter = """
+print("Hello from LuaPad!")
+local total = 0
+for i = 1, 5 do
+    total = total + i
+end
+print("Total:", total)
+"""
+}
+
 final class LuaOutput: @unchecked Sendable {
     private let lock = NSLock()
     private var lines: [String] = []
@@ -32,22 +53,72 @@ final class LuaOutput: @unchecked Sendable {
 
 @MainActor
 final class EditorModel: ObservableObject {
-    @Published var source = """
-print("Hello from LuaPad!")
-local total = 0
-for i = 1, 5 do
-    total = total + i
-end
-print("Total:", total)
-"""
-    @Published var output = "LuaPad 0.3.0\nEmbedded Lua 5.4 runtime"
+    @Published var scripts = [LuaScript()]
+    @Published var selectedScriptID: UUID
+    @Published var output = "LuaPad 0.4.0\nEmbedded Lua 5.4 runtime"
     @Published var isRunning = false
-    @Published var fileName = "Untitled.lua"
+
+    init() {
+        selectedScriptID = scripts[0].id
+    }
+
+    var currentScript: LuaScript {
+        scripts.first(where: { $0.id == selectedScriptID }) ?? scripts[0]
+    }
+
+    var source: String {
+        currentScript.source
+    }
+
+    var fileName: String {
+        currentScript.name
+    }
+
+    func updateSource(_ value: String) {
+        guard let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
+        scripts[index].source = value
+    }
+
+    func newScript() {
+        let script = LuaScript(name: "Untitled\(scripts.count + 1).lua")
+        scripts.append(script)
+        selectedScriptID = script.id
+        output = "Created \(script.name)"
+    }
+
+    func select(_ script: LuaScript) {
+        selectedScriptID = script.id
+    }
+
+    func closeCurrentScript() {
+        guard scripts.count > 1, let index = scripts.firstIndex(where: { $0.id == selectedScriptID }) else { return }
+        scripts.remove(at: index)
+        selectedScriptID = scripts[min(index, scripts.count - 1)].id
+        output = "Closed script tab."
+    }
+
+    func importScript(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        do {
+            let content = try String(contentsOf: url, encoding: .utf8)
+            let script = LuaScript(name: url.lastPathComponent, source: content)
+            scripts.append(script)
+            selectedScriptID = script.id
+            output = "Imported \(script.name)"
+        } catch {
+            output = "Import error: \(error.localizedDescription)"
+        }
+    }
 
     func run() {
         guard !isRunning else { return }
         isRunning = true
-        output = "Running…"
+        output = "Running \(fileName)…"
         let code = source
         let name = fileName
         Task.detached(priority: .userInitiated) {
@@ -66,22 +137,6 @@ print("Total:", total)
 
     func clear() {
         output = ""
-    }
-
-    func importScript(_ url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        do {
-            source = try String(contentsOf: url, encoding: .utf8)
-            fileName = url.lastPathComponent
-            output = "Imported \(fileName)"
-        } catch {
-            output = "Import error: \(error.localizedDescription)"
-        }
     }
 }
 
@@ -124,34 +179,39 @@ struct LuaCodeEditor: UIViewRepresentable {
         Coordinator(self)
     }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.delegate = context.coordinator
-        view.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
-        view.autocorrectionType = .no
-        view.autocapitalizationType = .none
-        view.smartQuotesType = .no
-        view.smartDashesType = .no
-        view.backgroundColor = .secondarySystemBackground
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
-        view.keyboardDismissMode = .interactive
-        view.alwaysBounceVertical = true
-        view.text = text
-        Self.highlight(view)
+    func makeUIView(context: Context) -> LuaEditorContainer {
+        let view = LuaEditorContainer()
+        view.textView.delegate = context.coordinator
+        view.textView.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        view.textView.autocorrectionType = .no
+        view.textView.autocapitalizationType = .none
+        view.textView.smartQuotesType = .no
+        view.textView.smartDashesType = .no
+        view.textView.backgroundColor = .secondarySystemBackground
+        view.textView.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        view.textView.keyboardDismissMode = .interactive
+        view.textView.alwaysBounceVertical = true
+        view.textView.text = text
+        view.updateLineNumbers()
+        Self.highlight(view.textView)
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: LuaEditorContainer, context: Context) {
         context.coordinator.parent = self
-        guard view.text != text else { return }
-        let selection = view.selectedRange
-        view.text = text
-        Self.highlight(view)
-        view.selectedRange = NSRange(location: min(selection.location, (text as NSString).length), length: 0)
+        guard view.textView.text != text else {
+            view.updateLineNumbers()
+            return
+        }
+        let selection = view.textView.selectedRange
+        view.textView.text = text
+        Self.highlight(view.textView)
+        view.textView.selectedRange = NSRange(location: min(selection.location, (text as NSString).length), length: 0)
+        view.updateLineNumbers()
     }
 
-    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
-        view.delegate = nil
+    static func dismantleUIView(_ view: LuaEditorContainer, coordinator: Coordinator) {
+        view.textView.delegate = nil
     }
 
     static func highlight(_ view: UITextView) {
@@ -161,7 +221,6 @@ struct LuaCodeEditor: UIViewRepresentable {
         let font = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
         storage.beginEditing()
         storage.setAttributes([.font: font, .foregroundColor: UIColor.label], range: fullRange)
-
         let rules: [(String, UIColor)] = [
             ("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'", .systemRed),
             ("\\b(and|break|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)\\b", .systemPurple),
@@ -169,7 +228,6 @@ struct LuaCodeEditor: UIViewRepresentable {
             ("\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()", .systemBlue),
             ("--[^\\n]*", .secondaryLabel)
         ]
-
         for (pattern, color) in rules {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
             for match in regex.matches(in: text, range: fullRange) {
@@ -191,7 +249,58 @@ struct LuaCodeEditor: UIViewRepresentable {
             let selection = textView.selectedRange
             LuaCodeEditor.highlight(textView)
             textView.selectedRange = selection
+            (textView.superview as? LuaEditorContainer)?.updateLineNumbers()
         }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            (scrollView.superview as? LuaEditorContainer)?.updateLineNumbers()
+        }
+    }
+}
+
+final class LuaEditorContainer: UIView {
+    let textView = UITextView()
+    private let gutter = UIView()
+    private let lineNumbers = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .secondarySystemBackground
+        gutter.backgroundColor = .tertiarySystemBackground
+        gutter.clipsToBounds = true
+        lineNumbers.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        lineNumbers.textColor = .secondaryLabel
+        lineNumbers.textAlignment = .right
+        lineNumbers.numberOfLines = 0
+        gutter.addSubview(lineNumbers)
+        addSubview(gutter)
+        addSubview(textView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gutter.frame = CGRect(x: 0, y: 0, width: 42, height: bounds.height)
+        textView.frame = CGRect(x: 42, y: 0, width: bounds.width - 42, height: bounds.height)
+        updateLineNumbers()
+    }
+
+    func updateLineNumbers() {
+        let count = max(1, (textView.text ?? "").components(separatedBy: "\n").count)
+        let numbers = (1...count).map(String.init).joined(separator: "\n")
+        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let lineHeight = textView.font?.lineHeight ?? 17
+        lineNumbers.font = font
+        lineNumbers.text = numbers
+        lineNumbers.frame = CGRect(
+            x: 4,
+            y: 12 - textView.contentOffset.y,
+            width: 30,
+            height: max(bounds.height, CGFloat(count) * lineHeight + 24)
+        )
     }
 }
 
@@ -203,6 +312,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                tabBar
                 HStack(spacing: 10) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
                         .font(.system(size: 16, weight: .bold))
@@ -222,13 +332,16 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.down")
                     }
-                    .accessibilityLabel("Export Lua script")
+                    .accessibilityLabel("Export current Lua script")
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.vertical, 10)
 
-                LuaCodeEditor(text: $model.source)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LuaCodeEditor(text: Binding(
+                    get: { model.source },
+                    set: { model.updateSource($0) }
+                ))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 HStack(spacing: 12) {
                     Button {
@@ -275,6 +388,16 @@ struct ContentView: View {
             }
             .navigationTitle("LuaPad")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Button("Tab") {
+                        model.updateSource(model.source + "    ")
+                    }
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
+            }
             .fileImporter(
                 isPresented: $showImporter,
                 allowedContentTypes: [.plainText, .sourceCode],
@@ -293,12 +416,69 @@ struct ContentView: View {
                 defaultFilename: model.fileName
             ) { result in
                 if case .success = result {
-                    model.output = "Script exported."
+                    model.output = "Exported \(model.fileName)"
                 } else if case .failure(let error) = result {
                     model.output = "Export error: \(error.localizedDescription)"
                 }
             }
+            .background {
+                Group {
+                    Button("New Script") { model.newScript() }
+                        .keyboardShortcut("n", modifiers: [.command])
+                    Button("Close Tab") { model.closeCurrentScript() }
+                        .keyboardShortcut("w", modifiers: [.command, .option])
+                }
+                .hidden()
+            }
         }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(model.scripts) { script in
+                        HStack(spacing: 6) {
+                            Button {
+                                model.select(script)
+                            } label: {
+                                Text(script.name)
+                                    .font(.system(size: 12, weight: script.id == model.selectedScriptID ? .semibold : .regular, design: .monospaced))
+                                    .lineLimit(1)
+                                    .padding(.leading, 10)
+                                    .padding(.vertical, 8)
+                            }
+                            .buttonStyle(.plain)
+                            if script.id == model.selectedScriptID {
+                                Button {
+                                    model.closeCurrentScript()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .frame(width: 22, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(model.scripts.count == 1)
+                                .accessibilityLabel("Close \(script.name)")
+                                .padding(.trailing, 3)
+                            }
+                        }
+                        .background(script.id == model.selectedScriptID ? Color.accentColor.opacity(0.18) : Color(uiColor: .tertiarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            Button(action: model.newScript) {
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("New Lua script")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(uiColor: .secondarySystemBackground))
     }
 }
 
