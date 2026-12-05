@@ -63,13 +63,18 @@ final class EditorModel: ObservableObject {
     @Published var isRunning = false
 
     init() {
+        let loadedScripts: [LuaScript]
         if let data = UserDefaults.standard.data(forKey: "LuaPad.scripts"),
            let saved = try? JSONDecoder().decode([LuaScript].self, from: data),
            !saved.isEmpty {
-            scripts = saved
+            loadedScripts = saved
+        } else {
+            loadedScripts = [LuaScript()]
         }
         let savedID = UserDefaults.standard.string(forKey: "LuaPad.selectedScriptID").flatMap(UUID.init(uuidString:))
-        selectedScriptID = scripts.first(where: { $0.id == savedID })?.id ?? scripts[0].id
+        let activeID = loadedScripts.first(where: { $0.id == savedID })?.id ?? loadedScripts[0].id
+        scripts = loadedScripts
+        selectedScriptID = activeID
     }
 
     private func persistScripts() {
