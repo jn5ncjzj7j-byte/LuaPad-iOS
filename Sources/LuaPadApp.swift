@@ -11,6 +11,23 @@ struct LuaPadApp: App {
     }
 }
 
+final class LuaOutput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    func append(_ line: String) {
+        lock.lock()
+        lines.append(line)
+        lock.unlock()
+    }
+
+    func text() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines.joined(separator: "\n")
+    }
+}
+
 @MainActor
 final class EditorModel: ObservableObject {
     @Published var source = """
@@ -21,7 +38,7 @@ for i = 1, 5 do
 end
 print("Total:", total)
 """
-    @Published var output = "LuaPad 0.1.0\nEmbedded Lua 5.4 runtime"
+    @Published var output = "LuaPad 0.2.0\nEmbedded Lua 5.4 runtime"
     @Published var isRunning = false
     @Published var fileName = "Untitled.lua"
 
@@ -40,8 +57,8 @@ print("Total:", total)
     }
 
     func stop() {
-        isRunning = false
-        output += "\nStop requested. The current Lua operation may finish before the app can respond."
+        guard isRunning else { return }
+        output += "\nStop is not available while a Lua script is executing."
     }
 
     func clear() {
@@ -66,14 +83,27 @@ print("Total:", total)
 
 enum LuaRunner {
     static func execute(_ source: String) -> String {
-        let state = LuaState(libraries: .all)
+        let state = LuaState(libraries: .safe)
+        let console = LuaOutput()
         defer { state.close() }
+        state.push(closure: { (lua: LuaState) -> CInt in
+            let count = lua.gettop()
+            let values = (1...count).map { index in
+                lua.tostring(CInt(index), convert: true) ?? "nil"
+            }
+            console.append(values.joined(separator: "\t"))
+            return 0
+        })
+        state.setglobal(name: "print")
         do {
             try state.load(string: source, name: "Untitled.lua")
             try state.pcall(nargs: 0, nret: 0)
-            return "Execution completed successfully."
+            let printed = console.text()
+            return printed.isEmpty ? "Execution completed successfully." : printed + "\n\nExecution completed successfully."
         } catch {
-            return "Lua error: \(error.localizedDescription)"
+            let printed = console.text()
+            let message = "Lua error: \(error.localizedDescription)"
+            return printed.isEmpty ? message : printed + "\n" + message
         }
     }
 }
